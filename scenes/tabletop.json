@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Tabletop",
+  "arm_pos_m": [0, 0, 0.60],
+  "camera_pos_m": [0.70, -0.90, 1.15],
+  "camera_target_m": [0, 0, 0.70],
+  "objects": [
+    {"name": "tabletop", "type": "box", "pos_m": [0, -0.05, 0.58], "size_m": [1.0, 0.8, 0.04], "rgba": [0.76, 0.64, 0.47, 1]},
+    {"name": "leg_front_left", "type": "box", "pos_m": [0.44, -0.39, 0.28], "size_m": [0.06, 0.06, 0.56], "rgba": [0.25, 0.26, 0.28, 1]},
+    {"name": "leg_front_right", "type": "box", "pos_m": [-0.44, -0.39, 0.28], "size_m": [0.06, 0.06, 0.56], "rgba": [0.25, 0.26, 0.28, 1]},
+    {"name": "leg_back_left", "type": "box", "pos_m": [0.44, 0.29, 0.28], "size_m": [0.06, 0.06, 0.56], "rgba": [0.25, 0.26, 0.28, 1]},
+    {"name": "leg_back_right", "type": "box", "pos_m": [-0.44, 0.29, 0.28], "size_m": [0.06, 0.06, 0.56], "rgba": [0.25, 0.26, 0.28, 1]}
+  ]
+}

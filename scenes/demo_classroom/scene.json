@@ -1,0 +1,297 @@
+{
+  "version": 1,
+  "name": "Demo classroom",
+  "arm_pos_m": [
+    2.005,
+    -0.07,
+    0.632
+  ],
+  "camera_pos_m": [
+    0.8,
+    -1.5,
+    1.3
+  ],
+  "camera_target_m": [
+    2.18,
+    0.0,
+    0.51
+  ],
+  "background_rgb": [
+    0.92,
+    0.94,
+    0.96
+  ],
+  "floor_rgba": [
+    0.22,
+    0.22,
+    0.22,
+    1.0
+  ],
+  "objects": [
+    {
+      "name": "table",
+      "type": "mesh",
+      "file": "assets/table.obj",
+      "pos_m": [
+        2.241683245,
+        -0.042256068,
+        0.315055788
+      ],
+      "rpy_deg": [
+        89.039939589,
+        0.134216438,
+        -89.646943058
+      ],
+      "collisions": [
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_000.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_001.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_002.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_003.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_004.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_005.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_006.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_007.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_008.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_009.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_010.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_011.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_012.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_013.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_014.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/table/collision_015.obj"
+        }
+      ]
+    },
+    {
+      "name": "cube",
+      "type": "mesh",
+      "file": "assets/cube.obj",
+      "pos_m": [
+        2.157298088,
+        0.237737462,
+        0.63876927
+      ],
+      "rpy_deg": [
+        -1.013275674,
+        59.350577531,
+        -171.828192352
+      ],
+      "collisions": [
+        {
+          "type": "mesh",
+          "file": "assets/collision/cube/collision_000.obj"
+        }
+      ]
+    },
+    {
+      "name": "bottle",
+      "type": "mesh",
+      "file": "assets/bottle.obj",
+      "pos_m": [
+        2.206490994,
+        0.001917604,
+        0.7127814
+      ],
+      "rpy_deg": [
+        109.090980837,
+        -14.337109991,
+        130.352137282
+      ],
+      "collisions": [
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_000.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_001.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_002.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_003.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_004.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_005.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_006.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_007.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_008.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_009.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_010.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_011.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_012.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_013.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_014.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/bottle/collision_015.obj"
+        }
+      ]
+    },
+    {
+      "name": "can",
+      "type": "mesh",
+      "file": "assets/can.obj",
+      "pos_m": [
+        2.147864819,
+        -0.275777906,
+        0.681964934
+      ],
+      "rpy_deg": [
+        84.41626193,
+        0.612624799,
+        -100.549028865
+      ],
+      "collisions": [
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_000.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_001.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_002.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_003.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_004.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_005.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_006.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_007.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_008.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_009.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_010.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_011.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_012.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_013.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_014.obj"
+        },
+        {
+          "type": "mesh",
+          "file": "assets/collision/can/collision_015.obj"
+        }
+      ]
+    }
+  ],
+  "physics": true
+}

@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Export an AOE physics replay's environment as a portable SO-101 scene."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import re
+import sys
+from tempfile import TemporaryDirectory
+
+
+try:
+    import numpy as np
+    import pymeshlab
+    import trimesh
+    from PIL import Image
+    from pxr import Usd, UsdGeom, UsdPhysics
+    from scipy.spatial import ConvexHull
+    from scipy.spatial.transform import Rotation
+except ImportError as error:
+    sys.exit(f'Use Python with OpenUSD, NumPy, SciPy, trimesh, PyMeshLab and Pillow: {error}')
+
+
+def mesh_arrays(geom):
+    vertices = np.asarray(geom.GetPointsAttr().Get(), dtype=float)
+    counts = np.asarray(geom.GetFaceVertexCountsAttr().Get(), dtype=int)
+    if not len(vertices) or not len(counts) or np.any(counts != 3):
+        raise ValueError(f'Expected a nonempty triangle mesh at {geom.GetPath()}')
+    faces = np.asarray(geom.GetFaceVertexIndicesAttr().Get(), dtype=int).reshape(-1, 3)
+    return vertices, faces
+
+
+def corner_colors(geom, vertices, faces):
+    color = UsdGeom.PrimvarsAPI(geom).GetPrimvar('displayColor')
+    values = color.ComputeFlattened() if color else None
+    if values is None:
+        return np.full((len(faces), 3, 3), 0.5)
+    colors = np.asarray(values, dtype=float)
+    interpolation = color.GetInterpolation()
+    if interpolation == UsdGeom.Tokens.faceVarying:
+        return colors.reshape(len(faces), 3, 3)
+    if interpolation == UsdGeom.Tokens.uniform:
+        return np.repeat(colors[:, None, :], 3, axis=1)
+    if interpolation in (UsdGeom.Tokens.vertex, UsdGeom.Tokens.varying):
+        return colors.reshape(len(vertices), 3)[faces]
+    return np.broadcast_to(colors[0], (len(faces), 3, 3)).copy()
+
+
+def reduce_visual(vertices, faces, colors, limit):
+    if len(faces) <= limit:
+        return vertices, faces, colors
+    # Transfer the original face-corner colors to vertices for simplification.
+    rgb = np.zeros((len(vertices), 3))
+    counts = np.bincount(faces.ravel(), minlength=len(vertices))
+    np.add.at(rgb, faces.ravel(), colors.reshape(-1, 3))
+    rgb /= np.maximum(counts[:, None], 1)
+    rgba = np.column_stack((rgb, np.ones(len(vertices))))
+    stage = pymeshlab.MeshSet()
+    stage.add_mesh(pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=faces, v_color_matrix=rgba))
+    stage.meshing_decimation_quadric_edge_collapse(targetfacenum=limit, preservenormal=True)
+    mesh = stage.current_mesh()
+    faces = mesh.face_matrix()
+    return mesh.vertex_matrix(), faces, mesh.vertex_color_matrix()[faces, :3]
+
+
+def color_atlas(colors, output):
+    """Convert USD face colors to a padded OBJ texture without losing gradients."""
+    num_faces = len(colors)
+    tile = 8
+    side = math.ceil(math.sqrt(num_faces))
+    row, col = np.divmod(np.arange(num_faces), side)
+    coordinate = (np.arange(tile) - 1) / (tile - 3)
+    yy, xx = np.meshgrid(coordinate, coordinate, indexing='ij')
+    weights = np.maximum(np.stack((1 - xx - yy, xx, yy), axis=-1), 0)
+    weights /= weights.sum(axis=-1, keepdims=True)
+    pixels = np.zeros((side * side, tile, tile, 3), dtype=np.uint8)
+    for start in range(0, num_faces, 4096):
+        stop = min(start + 4096, num_faces)
+        linear = np.clip(np.einsum('yxc,ncr->nyxr', weights, colors[start:stop]), 0, 1)
+        srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+        pixels[start:stop] = np.rint(srgb * 255).astype(np.uint8)
+    atlas = pixels.reshape(side, side, tile, tile, 3).transpose(0, 2, 1, 3, 4)
+    Image.fromarray(atlas.reshape(side * tile, side * tile, 3)).save(output)
+    origin = np.column_stack((col, row)) * tile
+    corners = np.asarray(((1.5, 1.5), (tile - 1.5, 1.5), (1.5, tile - 1.5)))
+    uv = (origin[:, None, :] + corners) / (side * tile)
+    uv[:, :, 1] = 1 - uv[:, :, 1]
+    return uv.reshape(-1, 2)
+
+
+def write_visual(geom, transform, output, face_limit):
+    vertices, faces = mesh_arrays(geom)
+    colors = corner_colors(geom, vertices, faces)
+    vertices = trimesh.transform_points(vertices, transform)
+    if geom.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded:
+        faces, colors = faces[:, ::-1], colors[:, ::-1]
+    vertices, faces, colors = reduce_visual(vertices, faces, colors, face_limit)
+    name = output.stem
+    uv = color_atlas(colors, output.with_suffix('.png'))
+    normals = trimesh.Trimesh(vertices=vertices, faces=faces, process=False).vertex_normals
+    with output.open('w', encoding='utf-8') as stream:
+        stream.write(f'mtllib {name}.mtl\no {name}\nusemtl {name}\n')
+        np.savetxt(stream, vertices, fmt='v %.8g %.8g %.8g')
+        np.savetxt(stream, normals, fmt='vn %.8g %.8g %.8g')
+        np.savetxt(stream, uv, fmt='vt %.8g %.8g')
+        for index, (a, b, c) in enumerate(faces + 1):
+            uv_index = 3 * index + 1
+            stream.write(f'f {a}/{uv_index}/{a} {b}/{uv_index + 1}/{b} {c}/{uv_index + 2}/{c}\n')
+    output.with_suffix('.mtl').write_text(
+        f'newmtl {name}\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\nd 1\nillum 1\nmap_Kd {name}.png\n',
+        encoding='utf-8',
+    )
+
+
+def authored_pose(prim):
+    # The AOE replay moves dynamic objects after settling. Its physicsInitial
+    # transform records the intended scene spawn, before that simulation step.
+    initial = prim.GetAttribute('xformOp:transform:physicsInitial')
+    matrix = initial.Get() if initial else None
+    if matrix is None:
+        matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode(0))
+    return np.asarray(matrix, dtype=float).T
+
+
+def mesh_relative_to(geom, prim):
+    cache = UsdGeom.XformCache(Usd.TimeCode.Default())
+    return np.asarray(cache.ComputeRelativeTransform(geom.GetPrim(), prim)[0], dtype=float).T
+
+
+def get_collision(geom, transform):
+    vertices, faces = mesh_arrays(geom)
+    vertices = trimesh.transform_points(vertices, transform)
+    if geom.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded:
+        faces = faces[:, ::-1]
+    shape = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    approximation = UsdPhysics.MeshCollisionAPI(geom).GetApproximationAttr().Get()
+    if approximation == 'convexHull':
+        # Keep the complete Qhull surface, including very small facets near
+        # planar caps that trimesh's default hull cleanup can discard.
+        hull = ConvexHull(vertices)
+        faces = hull.simplices.copy()
+        corners = vertices[faces]
+        normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        reverse = np.einsum('ij,ij->i', normals, hull.equations[:, :3]) < 0
+        faces[reverse] = faces[reverse, ::-1]
+        shape = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+        shape.remove_unreferenced_vertices()
+        return shape
+    if approximation in (None, 'none'):
+        return shape
+    raise ValueError(f'Unsupported collision approximation {approximation!r} at {geom.GetPath()}')
+
+
+def axis_rotation(matrix):
+    rotation = matrix[:3, :3]
+    scale = np.linalg.norm(rotation, axis=0)
+    basis = rotation / scale
+    if not np.allclose(basis.T @ basis, np.eye(3), atol=1e-6) or np.linalg.det(basis) < 0:
+        raise ValueError('An AOE object has a reflection or skewed transform')
+    return Rotation.from_matrix(basis).as_euler('xyz', degrees=True), np.diag((*scale, 1))
+
+
+def tabletop_height(meshes, base_xyz, pose):
+    """Find the uppermost intersection of a vertical line through the mount."""
+    heights = []
+    for mesh in meshes:
+        vertices = trimesh.transform_points(mesh.vertices, pose)
+        for a, b, c in vertices[mesh.faces]:
+            basis = np.column_stack((b[:2] - a[:2], c[:2] - a[:2]))
+            if abs(np.linalg.det(basis)) <= 1e-12:
+                continue
+            u, v = np.linalg.solve(basis, base_xyz[:2] - a[:2])
+            if u >= -1e-7 and v >= -1e-7 and u + v <= 1.0000001:
+                heights.append(a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]))
+    if not heights:
+        raise ValueError('The computed mount misses the tabletop. Supply --arm-pos explicitly.')
+    return max(heights)
+
+
+def serializable(vector):
+    return np.round(vector, 10).tolist()
+
+
+def export_scene(source, destination, title, arm_pos, arm_yaw, visual_faces):
+    stage = Usd.Stage.Open(str(source))
+    if UsdGeom.GetStageUpAxis(stage) != UsdGeom.Tokens.z or UsdGeom.GetStageMetersPerUnit(stage) != 1:
+        raise ValueError('Expected an AOE replay in metre units with Z up')
+    objects_file = source.parent / 'objects_snapshot.json'
+    entries = json.loads(objects_file.read_text(encoding='utf-8'))
+    objects = []
+    first_dynamic = None
+    table = None
+    scene_assets = destination / 'assets'
+    scene_assets.mkdir(parents=True)
+    physics = next((UsdPhysics.Scene(prim) for prim in stage.Traverse() if prim.IsA(UsdPhysics.Scene)), None)
+    gravity = np.array((0, 0, -9.81))
+    if physics:
+        gravity = np.asarray(physics.GetGravityDirectionAttr().Get()) * physics.GetGravityMagnitudeAttr().Get()
+    for index, entry in enumerate(entries):
+        prim = stage.GetPrimAtPath(f'/World/Object_{index}')
+        geom = UsdGeom.Mesh(prim)
+        if not geom:
+            raise ValueError(f'No AOE visual mesh for object {index} ({entry["id"]})')
+        name = re.sub(r'[^0-9A-Za-z_]+', '_', f'{index}_{entry["id"]}')
+        visual = scene_assets / f'{name}.obj'
+        pose = authored_pose(prim)
+        rpy, scale = axis_rotation(pose)
+        rigid_pose = pose @ np.linalg.inv(scale)
+        write_visual(geom, scale, visual, visual_faces)
+        obj = {'name': entry['id'], 'type': 'mesh', 'file': f'assets/{visual.name}',
+               'pos_m': serializable(pose[:3, 3]), 'rpy_deg': serializable(rpy), 'collisions': []}
+        shapes = []
+        for child in Usd.PrimRange(prim):
+            if not child.IsA(UsdGeom.Mesh) or not child.HasAPI(UsdPhysics.CollisionAPI):
+                continue
+            if not UsdPhysics.CollisionAPI(child).GetCollisionEnabledAttr().Get():
+                continue
+            shape = get_collision(UsdGeom.Mesh(child), scale @ mesh_relative_to(UsdGeom.Mesh(child), prim))
+            filename = f'{name}_collision_{len(shapes)}.stl'
+            shape.export(scene_assets / filename)
+            obj['collisions'].append({'type': 'mesh', 'file': f'assets/{filename}'})
+            shapes.append(shape)
+        if not shapes:
+            raise ValueError(f'No enabled collision mesh for {entry["id"]}')
+        body = UsdPhysics.RigidBodyAPI(prim)
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI) and not body.GetKinematicEnabledAttr().Get():
+            mass = UsdPhysics.MassAPI(prim).GetMassAttr().Get()
+            inertia_shape = trimesh.util.concatenate(shapes)
+            if not inertia_shape.is_volume or not mass or mass <= 0:
+                raise ValueError(f'Cannot derive inertia for {entry["id"]} from a closed collider and mass')
+            inertia_shape.density = float(mass) / inertia_shape.volume
+            moment = inertia_shape.moment_inertia
+            obj.update(mass_kg=float(mass), com_m=serializable(inertia_shape.center_mass),
+                       inertia_kg_m2=serializable(moment[(0, 1, 2, 0, 0, 1), (0, 1, 2, 1, 2, 2)]))
+            if first_dynamic is None:
+                first_dynamic = pose[:3, 3]
+        if entry['id'] == 'table':
+            table = shapes, rigid_pose
+        objects.append(obj)
+        print(f'{entry["id"]}: {len(shapes)} authored collider(s)', flush=True)
+
+    material = stage.GetPrimAtPath('/World/GripMaterial')
+    friction = UsdPhysics.MaterialAPI(material).GetDynamicFrictionAttr().Get() if material else None
+    if friction is not None and friction >= 0:
+        for obj in objects:
+            obj['friction'] = float(friction)
+    if table is None:
+        raise ValueError('The AOE replay has no calibrated table object')
+    shapes, transform = table
+    table_points = trimesh.transform_points(np.vstack([shape.vertices for shape in shapes]), transform)
+    lower, upper = table_points.min(axis=0), table_points.max(axis=0)
+    center = (lower + upper) / 2
+    if arm_pos is None:
+        arm_pos = np.array((lower[0] + min(0.10, (upper[0] - lower[0]) / 3), center[1], upper[2]))
+        if first_dynamic is not None:
+            arm_pos[1] = np.clip(first_dynamic[1] - 0.02, lower[1] + 0.08, upper[1] - 0.08)
+        arm_pos[2] = tabletop_height(shapes, arm_pos, transform) + 0.002
+    scene = {'version': 1, 'name': title, 'physics': True, 'gravity_m_s2': serializable(gravity),
+             'arm_pos_m': serializable(arm_pos), 'arm_rpy_deg': [0, 0, arm_yaw],
+             'camera_pos_m': serializable((center[0] - 1.38, center[1] - 0.8, upper[2] + 0.43)),
+             'camera_target_m': serializable((center[0], center[1], upper[2] + 0.04)),
+             'background_rgb': [0.86, 0.90, 0.94], 'floor_rgba': None, 'objects': objects}
+    (destination / 'scene.json').write_text(json.dumps(scene, indent=2) + '\n', encoding='utf-8')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path, help='Finalized AOE replay directory or physics_scene.usda file')
+    parser.add_argument('destination', type=Path, help='New folder for the portable scene and assets')
+    parser.add_argument('--name', help='Scene title, defaults to the destination folder name')
+    parser.add_argument('--arm-pos', type=float, nargs=3, metavar=('X', 'Y', 'Z'), help='Mount position in metres')
+    parser.add_argument('--arm-yaw', type=float, default=0, help='Mount yaw in degrees')
+    parser.add_argument('--visual-faces', type=int, default=55000, help='Target face count for a visual mesh')
+    arguments = parser.parse_args()
+    source = arguments.source.resolve()
+    if source.is_dir():
+        source = source / 'physics_scene.usda'
+    destination = arguments.destination.resolve()
+    if not source.is_file() or not (source.parent / 'objects_snapshot.json').is_file():
+        parser.error('Provide a finalized AOE replay with physics_scene.usda and objects_snapshot.json')
+    if destination.exists():
+        parser.error('Destination already exists. Choose a new scene folder.')
+    if arguments.visual_faces <= 0:
+        parser.error('--visual-faces must be positive')
+    if not all(math.isfinite(value) for value in (arguments.arm_yaw, *(arguments.arm_pos or ()))):
+        parser.error('Arm position and yaw must be finite')
+    with TemporaryDirectory(prefix='.aoe-import-', dir=destination.parent) as staging:
+        scene = Path(staging) / 'scene'
+        export_scene(source, scene, arguments.name or destination.name, arguments.arm_pos,
+                     arguments.arm_yaw, arguments.visual_faces)
+        scene.rename(destination)
+    print(destination / 'scene.json')
+
+
+if __name__ == '__main__':
+    main()

@@ -1,5 +1,7 @@
 # SO-ARM Gazebo pick and place
 
+For the live SO-101 hardware mirror, see [SO-101 in Gazebo and Viser](#so-101-in-gazebo-and-viser) below.
+
 A self-contained ROS 2 Humble workspace for the **SO100** model in this repository. It mounts the arm on a 0.60 m table, picks up an orange 20 mm cube, moves it to the green target, releases it, and checks the cube's final position.
 
 For the separate joint-slider simulation with live transform matrices, coordinate frames, tool trajectory and Jacobian visualization, see [the forward-kinematics learning guide](FK_LEARNING.md). Launch it with `ros2 launch so_arm_gazebo fk_learning.launch.py` after sourcing the workspace.
@@ -154,3 +156,121 @@ source install/setup.bash
 ```
 
 The headless check reports success only after Gazebo verifies the cube's lift, destination, and rest state, then stops its own launch processes. Its log is `log/smoke_test/simulation.log`. By default it uses ROS domain 73 and Gazebo port 11375 to separate it from other simulations; existing environment settings take precedence.
+
+## SO-101 in Gazebo and Viser
+
+The mirror reads the six SO-101 motor encoders at 30 Hz and publishes joint targets in radians on `/so101/physical_joint_states`. In collision-enabled scenes, Gazebo simulates the arm and bodies and Viser displays the same simulated poses and contacts. A static obstacle can hold the simulated arm short of the requested angles. The `tabletop` and `empty` presets retain direct joint mirroring.
+
+### Set up and launch the viewers
+
+Use the ROS 2 Humble and Gazebo Classic packages listed above. This repository includes the SO-101 follower and leader models and the packaged scene assets. Create a Python 3.10 environment for Viser and the encoder SDK, then build the workspace from the root of your checkout.
+
+```bash
+source /opt/ros/humble/setup.bash
+/usr/bin/python3 -m venv --system-site-packages "$HOME/.venvs/so101-mirror"
+"$HOME/.venvs/so101-mirror/bin/python" -m pip install \
+  'viser==1.0.27' 'feetech-servo-sdk==1.0.0' 'typing-extensions>=4.12'
+PATH=/opt/ros/humble/bin:/usr/bin:/bin /usr/bin/python3 /usr/bin/colcon build --symlink-install \
+  --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
+source install/setup.bash
+```
+
+The launch selects this environment automatically, including from a terminal with LeRobot's Python 3.12 environment active. If you installed the dependencies in a different ROS-compatible Python environment, pass `python_executable:=/absolute/path/to/bin/python`. If the system Python cannot create a virtual environment, install `python3-venv` through apt.
+
+Run the following in separate terminals after sourcing Humble and this workspace's `install/setup.bash` in each. Start Gazebo, Viser, or both. A single source supplies joint readings to every open viewer. With `demo:=true` it generates motion for all six joints without hardware.
+
+```bash
+# Joint source
+ros2 launch so_arm_gazebo so101_source.launch.py demo:=true
+
+# Gazebo
+ros2 launch so_arm_gazebo so101_gazebo.launch.py scene:=p09_014
+
+# Viser
+ros2 launch so_arm_gazebo so101_viser.launch.py scene:=p09_014
+```
+
+Open [Viser](http://127.0.0.1:8080). Use `viser_port:=8081` on the Viser launch to change its port, or `gui:=false` on the Gazebo launch to run its server headlessly. The combined `so101_mirror.launch.py` still starts the source and both viewers when a single command is more convenient. It also accepts `scene:=demo_classroom`.
+
+### Mirror the physical arm
+
+Stop the demo source and close any other program using the SO-101 serial port. Power the encoder bus, find its serial device (for example with `ls /dev/serial/by-id/`), and use the LeRobot calibration JSON for **the same physical arm**. Replace only the source command with the live version below. The viewers can stay open.
+
+```bash
+PORT=/dev/ttyACM0  # Replace with your arm's serial device.
+CALIBRATION=/path/to/your/follower-calibration.json
+ros2 launch so_arm_gazebo so101_source.launch.py \
+  port:="$PORT" calibration:="$CALIBRATION"
+```
+
+If the port opens but the servos do not reply, check the arm controller's separate motor power supply and the three-pin servo cable from the controller to the first motor. On a Waveshare controller board, both jumpers should be set to channel B (USB). See the [LeRobot SO-101 hardware setup](https://huggingface.co/docs/lerobot/v0.5.0/so101#2-set-the-motors-ids-and-baudrates).
+
+For a physical leader, add `arm:=leader` to the source and each viewer, and use the leader's calibration file. The follower is selected by default. The bridge sends no target positions to the arm. If the servos are holding position and you want to hand-guide the arm, support it before adding `release_torque:=true` to the source launch. This option disables motor torque, so the arm can drop under its own weight. Torque stays released on exit.
+
+The source checks the calibration file against the motor IDs and programmed homing offsets. The five arm joints use the midpoint of each saved encoder range as zero. The gripper uses its closed endpoint and the model's closed angle. All six use the encoder's angular scale, including when your arm travels beyond the nominal CAD limits. If a joint has a measured offset or runs in the opposite direction, add `zero_tick` (the encoder reading at the model's zero angle) or `direction` (`1` or `-1`) to that joint's entry in a copy of the calibration JSON and pass the copy to the launch.
+
+For the `my_awesome_follower_arm` on this workstation, use [the mirror calibration](calibration/my_awesome_follower_arm_mirror.json). Its `wrist_roll` zero is `1023.5` ticks, which applies a +90° correction about the model's positive wrist-roll axis. Both viewers receive the corrected live angle.
+
+```bash
+ros2 launch so_arm_gazebo so101_mirror.launch.py scene:=p09_014 \
+  port:=/dev/ttyACM0 \
+  calibration:=/data/SO-ARM100/so-arm_ws/calibration/my_awesome_follower_arm_mirror.json
+```
+
+Viser shows each joint angle in degrees. The mirror retains its last target during serial interruptions. The joint source reports an error and exits after three seconds without a complete sample. Use `ros2 topic echo /so101/physical_joint_states` and `ros2 topic echo /so101/gazebo_joint_states` to check the input and Gazebo readback in radians.
+
+The build uses the bundled [SO-101 descriptions](src/so_arm_gazebo/description/so101). To use a different model directory, add `-DSO101_DESCRIPTION_DIR=/path/to/Simulation/SO101` alongside the Python options in the Colcon build command.
+
+### Use and add shared scenes
+
+The workspace [scenes folder](scenes/) contains `tabletop` (the default), `empty`, and the collision-enabled presets `demo_classroom` and `p09_014`. Both viewers use the same scene file for geometry, placement, and camera framing. Use **Environment → Scene** to switch a running Viser view. For a collision scene, start Gazebo with the same `scene:=` value so Viser can display its simulation. Restart only Gazebo to select a different scene. The joint source stays connected.
+
+Put a JSON manifest at `scenes/my_lab.json` or `scenes/my_lab/scene.json`, and keep the meshes, materials, and textures alongside it. The workspace catalog picks up added files without a rebuild. Restart Viser to refresh its menu. Pass `scene:=my_lab` to either viewer, or give `scene:=` a full path to a manifest or mesh. A single OBJ, STL, or COLLADA DAE can be loaded directly and is placed at the origin. Use a manifest to position the arm, combine objects, and enable collisions.
+
+For example, `scenes/my_lab/scene.json` could contain the following. Positions and sizes are in metres with Z up. Rotations use roll, pitch, and yaw in degrees. A mesh with an OBJ material file uses its textures when `rgba` is omitted.
+
+```json
+{
+  "version": 1,
+  "name": "My lab",
+  "arm_pos_m": [0, 0, 0.60],
+  "arm_rpy_deg": [0, 0, 0],
+  "camera_pos_m": [0.70, -0.90, 1.15],
+  "camera_target_m": [0, 0, 0.70],
+  "objects": [
+    {"name": "bench", "type": "box", "pos_m": [0, 0, 0.58], "size_m": [0.9, 0.7, 0.04], "rgba": [0.7, 0.6, 0.45, 1]},
+    {"name": "fixture", "type": "mesh", "file": "assets/fixture.obj", "pos_m": [0.2, 0, 0.60], "rpy_deg": [0, 0, 90], "scale": 1}
+  ]
+}
+```
+
+Other primitive types are `sphere` with `radius_m` and `cylinder` with `size_m` as `[radius, height]`. Set `background_rgb` and `floor_rgba` for scene colors, or use `"floor_rgba": null` to hide the floor. Mesh scale can be a single positive number or three positive axis scales.
+
+For physics, set `"physics": true` at the top level. Each object can supply a `collisions` list with the same mesh or primitive shape fields. Collider transforms are relative to the object. If `collisions` is omitted, its visual geometry also serves as the collider. Dynamic objects need `mass_kg` and `inertia_kg_m2` in `[ixx, iyy, izz, ixy, ixz, iyz]` order, about `com_m` in the object frame. Objects without a mass are fixed. Optional `friction` is applied to the contact surface.
+
+### Run the AOE reconstruction from p09_014_rgb.avi
+
+The imported [p09_014 preset](scenes/p09_014/scene.json) uses the finalized AOE physics export. It retains the fixed table and box contact surfaces and both movable bottles' calibrated starting poses, convex colliders, and masses. The importer computes the bottles' inertias from their collision hulls. The SO-101 mount and demonstration motion are authored for this workspace.
+
+```bash
+ros2 launch so_arm_gazebo so101_mirror.launch.py scene:=p09_014 demo:=true
+```
+
+The demo nudges `bottle_1`, withdraws, and then holds against the fixed box. [Viser](http://127.0.0.1:8080) displays the resulting motion and marks active contacts in red. To run the viewers independently, launch each with `scene:=p09_014` and use `so101_source.launch.py demo:=true demo_scene:=p09_014` for the source. You can also view contact pairs and points with `ros2 topic echo /so101/contacts`.
+
+To import another finalized AOE replay into the catalog, pass its `fixed` folder (with `physics_scene.usda` and `objects_snapshot.json`) and a new destination. Run this from the workspace root with OpenUSD, NumPy, SciPy, trimesh, Pillow and PyMeshLab available in your Python environment.
+
+```bash
+python src/so_arm_gazebo/scripts/import_aoe_scene /path/to/aoe/fixed scenes/my_aoe_scene
+```
+
+On the workstation where the reconstruction was created, the following environment has those tools.
+
+```bash
+cd /data/SO-ARM100/so-arm_ws
+env -u LD_LIBRARY_PATH PYTHONPATH=/usr/lib/python3/dist-packages \
+  /data/anaconda3/envs/bundlesdf_new/bin/python \
+  src/so_arm_gazebo/scripts/import_aoe_scene /path/to/aoe/fixed scenes/my_aoe_scene
+```
+
+The importer accepts the AOE meter-scale, Z-up meshes and exported triangle or convex-hull colliders. Select the new scene with `scene:=my_aoe_scene`. Use `--arm-pos X Y Z` and `--arm-yaw YAW` at import to place the SO-101, or edit `arm_pos_m` and `arm_rpy_deg` in the resulting manifest.

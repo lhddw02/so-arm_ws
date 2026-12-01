@@ -2,22 +2,24 @@
 <package format="3">
   <name>so_arm_gazebo</name>
   <version>0.1.0</version>
-  <description>SO-ARM100 tabletop pick-and-place demo for ROS 2 Humble and Gazebo Classic.</description>
+  <description>SO100 tabletop simulation and a live SO101 mirror for ROS 2 Humble and Gazebo Classic.</description>
   <maintainer email="maintainers@example.com">SO-ARM simulation maintainers</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
   <depend>gazebo_dev</depend>
+  <depend>gazebo_msgs</depend>
   <depend>gazebo_ros</depend>
+  <depend>geometry_msgs</depend>
   <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>controller_manager</exec_depend>
-  <exec_depend>gazebo_msgs</exec_depend>
   <exec_depend>gazebo_ros2_control</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>
   <exec_depend>joint_trajectory_controller</exec_depend>
   <exec_depend>joint_state_publisher_gui</exec_depend>
@@ -29,8 +31,6 @@
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>rviz2</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>

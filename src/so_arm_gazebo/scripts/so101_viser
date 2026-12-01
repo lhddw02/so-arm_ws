@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+"""Installed SO-101 Viser viewer."""
+
+from so_arm_gazebo.so101_viser import main
+
+if __name__ == '__main__':
+    raise SystemExit(main())
