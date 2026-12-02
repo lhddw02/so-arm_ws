@@ -10,6 +10,12 @@ The robot geometry and kinematic joint definitions come from `../Simulation/SO10
 
 The target system is **Ubuntu 22.04, ROS 2 Humble, Gazebo Classic 11**. This implementation uses Humble's `gazebo_ros2_control` integration. Gazebo Classic reached end of life in January 2025; this is a compatibility choice for the requested Humble environment. Modern Gazebo uses a different simulator integration. See the [official Humble integration documentation](https://control.ros.org/humble/doc/gazebo_ros2_control/doc/index.html).
 
+## Simulation preview
+
+![SO-101 gripper resting against the fixed box, with two bottles on the reconstructed tabletop in Gazebo](docs/simulation/p09-gazebo-contact.jpg)
+
+The SO-101 in Gazebo during the [p09_014 reconstructed tabletop demo](#run-the-aoe-reconstruction-from-p09_014_rgbavi). See also the [SO100 cube transfer](#validation) and the [custom classroom scene](#use-and-add-shared-scenes).
+
 ## Install dependencies
 
 Start with ROS 2 Humble already installed and its apt repository configured. On Ubuntu 22.04:
@@ -144,6 +150,12 @@ If you move the source or destination, update both the world and demo configurat
 
 Verified on this machine with Ubuntu 22.04, ROS 2 Humble, and Gazebo Classic 11.10.2: the Colcon build passed, all 14 kinematics checks passed, and the complete headless pick-and-place cycle passed. The final cube centre was `(0.1100, -0.1800, 0.6099)` m, with zero reported linear speed. The demo and Gazebo shut down cleanly. GUI rendering was not exercised in this check.
 
+| Cube lifted | Cube placed |
+| --- | --- |
+| ![SO100 holds the orange cube above the table](docs/simulation/so100-gazebo-cube-lift.jpg) | ![The orange cube rests on the green target after the SO100 releases it](docs/simulation/so100-gazebo-cube-target.jpg) |
+
+Gazebo camera frames from the stock SO100 demo. A successful run lifts the cube clear of the table, then leaves it at rest on the green target.
+
 Run the kinematic checks and a finite headless integration check after building:
 
 ```bash
@@ -225,6 +237,10 @@ The build uses the bundled [SO-101 descriptions](src/so_arm_gazebo/description/s
 
 The workspace [scenes folder](scenes/) contains `tabletop` (the default), `empty`, and the collision-enabled presets `demo_classroom` and `p09_014`. Both viewers use the same scene file for geometry, placement, and camera framing. Use **Environment → Scene** to switch a running Viser view. For a collision scene, start Gazebo with the same `scene:=` value so Viser can display its simulation. Restart only Gazebo to select a different scene. The joint source stays connected.
 
+![SO-101 on a white table beside a cube, a bottle, and a can in the custom classroom scene](docs/simulation/demo-classroom-gazebo.jpg)
+
+The bundled `demo_classroom` scene in Gazebo. Select `scene:=demo_classroom` to load the same classroom geometry in either viewer. The table and all three props are fixed and can block the simulated arm on contact.
+
 Put a JSON manifest at `scenes/my_lab.json` or `scenes/my_lab/scene.json`, and keep the meshes, materials, and textures alongside it. The workspace catalog picks up added files without a rebuild. Restart Viser to refresh its menu. Pass `scene:=my_lab` to either viewer, or give `scene:=` a full path to a manifest or mesh. A single OBJ, STL, or COLLADA DAE can be loaded directly and is placed at the origin. Use a manifest to position the arm, combine objects, and enable collisions.
 
 For example, `scenes/my_lab/scene.json` could contain the following. Positions and sizes are in metres with Z up. Rotations use roll, pitch, and yaw in degrees. A mesh with an OBJ material file uses its textures when `rgba` is omitted.
@@ -257,6 +273,10 @@ ros2 launch so_arm_gazebo so101_mirror.launch.py scene:=p09_014 demo:=true
 ```
 
 The demo nudges `bottle_1`, withdraws, and then holds against the fixed box. [Viser](http://127.0.0.1:8080) displays the resulting motion and marks active contacts in red. To run the viewers independently, launch each with `scene:=p09_014` and use `so101_source.launch.py demo:=true demo_scene:=p09_014` for the source. You can also view contact pairs and points with `ros2 topic echo /so101/contacts`.
+
+![Viser shows the SO-101 and reconstructed objects, with a red contact marker and the gripper–box contact pair in the sidebar](docs/simulation/p09-viser-contact.png)
+
+In one verified replay, `bottle_1` moved 3.8 cm from its starting position. The fixed box held its pose and stopped the gripper, and Viser displayed the resulting contact.
 
 To import another finalized AOE replay into the catalog, pass its `fixed` folder (with `physics_scene.usda` and `objects_snapshot.json`) and a new destination. Run this from the workspace root with OpenUSD, NumPy, SciPy, trimesh, Pillow and PyMeshLab available in your Python environment.
 
