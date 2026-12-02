@@ -12,9 +12,9 @@ The target system is **Ubuntu 22.04, ROS 2 Humble, Gazebo Classic 11**. This imp
 
 ## Simulation preview
 
-![SO-101 gripper resting against the fixed box, with two bottles on the reconstructed tabletop in Gazebo](docs/simulation/p09-gazebo-contact.jpg)
+![SO-101 mounted on top of the white box, with a bottle on each side in Gazebo](docs/simulation/p09-gazebo-box-mount.jpg)
 
-The SO-101 in Gazebo during the [p09_014 reconstructed tabletop demo](#run-the-aoe-reconstruction-from-p09_014_rgbavi). See also the [SO100 cube transfer](#validation) and the [custom classroom scene](#use-and-add-shared-scenes).
+The default SO-101 placement puts the base on the box lid in the [p09_014 reconstructed tabletop scene](#run-the-aoe-reconstruction-from-p09_014_rgbavi). See also the [SO100 cube transfer](#validation) and the [custom classroom scene](#use-and-add-shared-scenes).
 
 ## Install dependencies
 
@@ -266,17 +266,17 @@ For physics, set `"physics": true` at the top level. Each object can supply a `c
 
 ### Run the AOE reconstruction from p09_014_rgb.avi
 
-The imported [p09_014 preset](scenes/p09_014/scene.json) uses the finalized AOE physics export. It retains the fixed table and box contact surfaces and both movable bottles' calibrated starting poses, convex colliders, and masses. The importer computes the bottles' inertias from their collision hulls. The SO-101 mount and demonstration motion are authored for this workspace.
+The imported [p09_014 preset](scenes/p09_014/scene.json) uses the finalized AOE physics export. It retains the fixed table and box contact surfaces and both movable bottles' calibrated starting poses, convex colliders, and masses. The importer computes the bottles' inertias from their collision hulls. Gazebo and Viser use the same box-top SO-101 mount, facing `bottle_1`.
 
 ```bash
 ros2 launch so_arm_gazebo so101_mirror.launch.py scene:=p09_014 demo:=true
 ```
 
-The demo nudges `bottle_1`, withdraws, and then holds against the fixed box. [Viser](http://127.0.0.1:8080) displays the resulting motion and marks active contacts in red. To run the viewers independently, launch each with `scene:=p09_014` and use `so101_source.launch.py demo:=true demo_scene:=p09_014` for the source. You can also view contact pairs and points with `ros2 topic echo /so101/contacts`.
+The demo nudges `bottle_1` from the elevated mount, lifts clear, and returns to its starting pose. [Viser](http://127.0.0.1:8080) displays the resulting motion and marks active contacts in red. To run the viewers independently, launch each with `scene:=p09_014` and use `so101_source.launch.py demo:=true demo_scene:=p09_014` for the source. You can also view contact pairs and points with `ros2 topic echo /so101/contacts`.
 
-![Viser shows the SO-101 and reconstructed objects, with a red contact marker and the gripper–box contact pair in the sidebar](docs/simulation/p09-viser-contact.png)
+![Viser shows the SO-101 on the box lid and the first bottle lying on its side after the gripper nudge](docs/simulation/p09-viser-box-demo-result.png)
 
-In one verified replay, `bottle_1` moved 3.8 cm from its starting position. The fixed box held its pose and stopped the gripper, and Viser displayed the resulting contact.
+In one Gazebo replay, the first bottle tipped and its centre moved 12.5 cm from its settled position. The box held its pose and the arm returned to its starting angles.
 
 To import another finalized AOE replay into the catalog, pass its `fixed` folder (with `physics_scene.usda` and `objects_snapshot.json`) and a new destination. Run this from the workspace root with OpenUSD, NumPy, SciPy, trimesh, Pillow and PyMeshLab available in your Python environment.
 
